@@ -1049,6 +1049,38 @@ def main():
                          f"nursery_id='{nursery_a}' and kind='pickup_code_failed'")
         check("pickup code: failed attempt written to activity log",
               (fails.get("c") or 0) >= 1, f"count={fails}")
+        # ---- 0062: a NULL/empty pickup code must never bypass verification ----
+        fa_before = one(ref, "select failed_attempts as c from pickup_codes where "
+                             f"nursery_id='{nursery_a}' and child_id='{a_child1}' "
+                             f"and day_date='{today_iso}'")
+        log_before = one(ref, "select count(*) as c from activity_log where "
+                              f"nursery_id='{nursery_a}' and kind='pickup_code_failed'")
+        s, b = rest(url, anon, "POST", "/rest/v1/rpc/verify_pickup_code",
+                    staff_jwt,
+                    body={"p_nursery_id": nursery_a, "p_child_id": a_child1,
+                          "p_day_date": today_iso, "p_code": None})
+        check("pickup code: NULL code rejected as mismatch (0062)",
+              s == 200 and b.get("ok") is False and b.get("reason") == "mismatch",
+              f"got {s} {str(b)[:80]}")
+        row = one(ref, "select used_at as u, failed_attempts as c from pickup_codes where "
+                       f"nursery_id='{nursery_a}' and child_id='{a_child1}' "
+                       f"and day_date='{today_iso}'")
+        check("pickup code: NULL attempt leaves code unused (0062)",
+              row.get("u") is None, f"used_at={row.get('u')}")
+        log_after = one(ref, "select count(*) as c from activity_log where "
+                             f"nursery_id='{nursery_a}' and kind='pickup_code_failed'")
+        check("pickup code: NULL attempt counts a failed attempt and logs it (0062)",
+              (row.get("c") or 0) == (fa_before.get("c") or 0) + 1
+              and (log_after.get("c") or 0) == (log_before.get("c") or 0) + 1,
+              f"failed_attempts before={fa_before} after={row} "
+              f"log before={log_before} after={log_after}")
+        s, b = rest(url, anon, "POST", "/rest/v1/rpc/verify_pickup_code",
+                    staff_jwt,
+                    body={"p_nursery_id": nursery_a, "p_child_id": a_child1,
+                          "p_day_date": today_iso, "p_code": ""})
+        check("pickup code: empty code rejected as mismatch (0062)",
+              s == 200 and b.get("ok") is False and b.get("reason") == "mismatch",
+              f"got {s} {str(b)[:80]}")
         s, b = rest(url, anon, "POST", "/rest/v1/rpc/verify_pickup_code",
                     staff_jwt,
                     body={"p_nursery_id": nursery_a, "p_child_id": a_child1,
