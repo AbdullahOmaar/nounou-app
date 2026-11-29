@@ -24,7 +24,7 @@ async function startMockServer() {
     try {
       // Mock-server health check on loopback only (127.0.0.1, dev audit script):
       // no real network and no user data — the http scheme is intentional here.
-      // nosemgrep: typescript.react.security.react-insecure-request
+      // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request
       const res = await fetch(`http://127.0.0.1:${MOCK_PORT}/auth/v1/user`);
       if (res.status === 200) return child;
     } catch {}
