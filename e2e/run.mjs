@@ -13,6 +13,15 @@
  * 300 من 1000 ثم اعتماد)؛ والتدفق 11 يرفع صورة ديمو ثم يعيد موافقة
  * التصوير لحالتها الأصلية في نهايته. التشغيل الحي الكامل داخل 3A-323.
  *
+ * إعدادات ذاتية الشفاء: كل تدفق يعيد ضبط حالة الديمو التي يعتمد عليها
+ * قبل أن يبدأ (بدل افتراض بذرة طازجة) — فالحزمة قابلة لإعادة التشغيل
+ * أي عدد من المرات في الشهر نفسه بلا تدخل يدوي: 07 يعكس دفعات يوسف
+ * المعتمدة فيعيد رصيده كاملاً، و09 يتراجع عن وصولٍ سابق إن لم يبقَ زر
+ * «وصل»، و11 يعيد موافقة التصوير إن كانت مسحوبة من جولة ماتت في
+ * المنتصف. كل إعادة ضبط تتم عبر واجهة التطبيق نفسها بجلسة المالك —
+ * بلا مفاتيح قاعدة وبلا لمس بيانات غير بيانات الديمو التي أنشأتها
+ * الجولات السابقة نفسها.
+ *
  * التشغيل: npm run test:e2e  (يبني أولاً ثم يشغّل هذا الملف)
  *
  * وضع الريلاي (E2E_RELAY): عندما توجد متغيرات بروكسي في البيئة
@@ -222,7 +231,11 @@ async function clickByText(page, text, { timeout = WAIT_TIMEOUT, selector = 'but
   assert(el, `لم يُعثر على عنصر قابل للنقر يحتوي: ${text}`);
   await el.scrollIntoView().catch(() => {});
   await waitNoOverlay(page);
-  await el.click();
+  // نقرة DOM مباشرة على العقدة نفسها — لا نقرة فأرة بإحداثيات:
+  // الصفحات الطويلة يعيد React رسمها أثناء الانتظار فينزاح التخطيط
+  // فتقع نقرة الفأرة على شريط التنقل السفلي الثابت (ثبتت 3 مرات:
+  // نقرة «عكس الدفعة» فتحت /more بدل الحوار).
+  await page.evaluate((node) => node.click(), el);
   return el;
 }
 
@@ -239,7 +252,11 @@ async function clickAriaLabel(page, label, timeout = WAIT_TIMEOUT) {
   const el = handle.asElement();
   assert(el, `لم يُعثر على زر aria-label: ${label}`);
   await waitNoOverlay(page);
-  await el.click();
+  // نقرة DOM مباشرة على العقدة نفسها — لا نقرة فأرة بإحداثيات:
+  // الصفحات الطويلة يعيد React رسمها أثناء الانتظار فينزاح التخطيط
+  // فتقع نقرة الفأرة على شريط التنقل السفلي الثابت (ثبتت 3 مرات:
+  // نقرة «عكس الدفعة» فتحت /more بدل الحوار).
+  await page.evaluate((node) => node.click(), el);
 }
 
 async function waitPathname(page, expected, timeout = WAIT_TIMEOUT) {
@@ -274,7 +291,11 @@ async function clickDialogButton(page, text, timeout = WAIT_TIMEOUT) {
   const el = handle.asElement();
   assert(el, `لم يُعثر على زر حوار بنص: ${text}`);
   await waitNoOverlay(page);
-  await el.click();
+  // نقرة DOM مباشرة على العقدة نفسها — لا نقرة فأرة بإحداثيات:
+  // الصفحات الطويلة يعيد React رسمها أثناء الانتظار فينزاح التخطيط
+  // فتقع نقرة الفأرة على شريط التنقل السفلي الثابت (ثبتت 3 مرات:
+  // نقرة «عكس الدفعة» فتحت /more بدل الحوار).
+  await page.evaluate((node) => node.click(), el);
 }
 
 /**
@@ -306,7 +327,11 @@ async function clickButtonInCardWith(page, name, label, timeout = WAIT_TIMEOUT) 
   const el = handle.asElement();
   assert(el, `لم يُعثر على زر «${label}» في بطاقة «${name}»`);
   await waitNoOverlay(page);
-  await el.click();
+  // نقرة DOM مباشرة على العقدة نفسها — لا نقرة فأرة بإحداثيات:
+  // الصفحات الطويلة يعيد React رسمها أثناء الانتظار فينزاح التخطيط
+  // فتقع نقرة الفأرة على شريط التنقل السفلي الثابت (ثبتت 3 مرات:
+  // نقرة «عكس الدفعة» فتحت /more بدل الحوار).
+  await page.evaluate((node) => node.click(), el);
 }
 
 /**
@@ -392,6 +417,130 @@ async function selectPortalChild(portalPage, name) {
   await clickByText(portalPage, name);
 }
 
+/**
+ * إعداد 07: فاتورة يوسف للشهر الحالي قد تكون مسددة بالكامل من جولات
+ * سابقة (فيختفي «المتبقي عليك» من البوابة لأن البطاقة تظهر فقط عند
+ * رصيد > 0) — عكس كل الدفعات المعتمدة عليها من صفحة تفاصيل الفاتورة
+ * فيعود الرصيد كاملاً. إن لم توجد فاتورة بعد للشهر الحالي يُتخطى
+ * الإعداد (الإصدار نفسه سينشئها). العكسات دفعات e2e نفسها.
+ */
+async function resetYoussefBalance(page) {
+  await page.goto(BASE + '/invoices', { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
+  // انتظر وصول بيانات الفواتير أولاً (ملخص «المتبقي» يُحسب من القائمة
+  // فلا يظهر قبلها) — زر «إصدار الفواتير» ثابت فيظهر قبل البيانات،
+  // ولو نُقر مفتاح «مدفوعة» قبله لما وُجد أصلاً فيرجع الإعداد بلا أثر.
+  await waitBodyText(page, 'المتبقي');
+  // الفواتير المسددة بالكامل مطوية افتراضيًا في مجموعة «مدفوعة» —
+  // ويوسف مسدد بالكامل من جولات سابقة فلا يظهر قبل فتحها. المفتاح
+  // نفسه يظهر بعد الملخص بلحظة (استعلامان منفصلان) — فالانتظار هنا
+  // يستطلع ظهوره وينقره فور ظهوره، وإن لم توجد فواتير مدفوعة أصلاً
+  // يمر الإعداد (الفاتورة حينها في مجموعة المستحقة الظاهرة).
+  await page
+    .waitForFunction(
+      () => {
+        const toggle = [...document.querySelectorAll('button[aria-expanded="false"]')].find((b) =>
+          b.innerText?.trim().startsWith('مدفوعة'),
+        );
+        if (!toggle) return false;
+        toggle.click();
+        return true;
+      },
+      { timeout: 20_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const hasInvoice = await page
+    .waitForFunction(
+      () => document.body && document.body.innerText.includes('يوسف تجريبي'),
+      { timeout: 10_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  if (!hasInvoice) return;
+  await clickByText(page, 'يوسف تجريبي');
+  await page.waitForFunction(() => location.pathname.startsWith('/invoices/'), {
+    timeout: WAIT_TIMEOUT,
+  });
+  await waitNoOverlay(page);
+  // عكس كل دفعة قابلة للعكس (زر «عكس الدفعة» يختفي بعد عكسها) — بحد 10
+  for (let i = 0; i < 10; i++) {
+    const n = await page.evaluate(
+      () => document.querySelectorAll('button[aria-label="عكس الدفعة"]').length,
+    );
+    if (n === 0) return;
+    await clickAriaLabel(page, 'عكس الدفعة');
+    await clickDialogButton(page, 'عكس الدفعة');
+    await page
+      .waitForFunction(
+        (prev) =>
+          document.querySelectorAll('button[aria-label="عكس الدفعة"]').length < prev,
+        { timeout: WAIT_TIMEOUT },
+        n,
+      )
+      .catch(() => {});
+  }
+}
+
+/**
+ * إعداد 11: جولة سابقة قد تكون ماتت بين سحب الموافقة واستعادتها فبقيت
+ * موافقة يوسف مسحوبة — والبوابة حينها تخفي «صور اليوم» أصلاً (تحقق
+ * الموافقة لحظة العرض) فينتهي التدفق بمهلة. أعد الموافقة أولاً من ملف
+ * الطفل (نفس نمط خطوة الاستعادة في نهاية التدفق).
+ */
+async function ensurePhotoConsent(page) {
+  await page.goto(BASE + '/children', { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
+  await waitBodyText(page, 'يوسف تجريبي');
+  await clickByText(page, 'يوسف تجريبي');
+  await page.waitForFunction(() => location.pathname.startsWith('/children/'), {
+    timeout: WAIT_TIMEOUT,
+  });
+  await waitBodyText(page, 'موافقة التصوير');
+  // قد يفشل حفظ النقرة (ريلاي متذبذب) فيرتد المربع غير معلَّم بعد
+  // ثوانٍ — فإثبات الثبات 2ث لا يكفي وحدَه. الحلقة الخارجية تعيد
+  // المحاولة كاملة (نقر + انتظار 📷) حتى 3 جولات: إن لم تظهر 📷
+  // خلال 15ث فالحفظ ارتد حتماً فتُعاد النقرة من جديد.
+  const consentChecked = () =>
+    page.evaluate(() => {
+      const labels = [...document.querySelectorAll('label')];
+      const label = labels.find((l) => l.innerText && l.innerText.includes('موافقة التصوير'));
+      const input = label?.querySelector('input[type="checkbox"]');
+      return input ? input.checked : null;
+    });
+  let checked = await consentChecked();
+  assert(checked !== null, 'لم يُعثر على مربع موافقة التصوير في ملف الطفل');
+  for (let round = 0; round < 3; round++) {
+    if (!checked) {
+      await page.evaluate(() => {
+        const labels = [...document.querySelectorAll('label')];
+        const label = labels.find((l) => l.innerText && l.innerText.includes('موافقة التصوير'));
+        label?.querySelector('input[type="checkbox"]')?.click();
+      });
+      await page
+        .waitForFunction(
+          () => {
+            const labels = [...document.querySelectorAll('label')];
+            const label = labels.find((l) => l.innerText && l.innerText.includes('موافقة التصوير'));
+            return label?.querySelector('input[type="checkbox"]')?.checked === true;
+          },
+          { timeout: 15_000 },
+        )
+        .then(() => true)
+        .catch(() => false);
+      await sleep(2000);
+      checked = await consentChecked();
+    }
+    if (checked) {
+      const sawCamera = await waitBodyText(page, '📷', 15_000)
+        .then(() => true)
+        .catch(() => false);
+      if (sawCamera) return;
+      // 📷 لم تظهر: الحفظ ارتد — أعد قراءة الحالة وكرر الجولة
+      checked = await consentChecked();
+    }
+  }
+  assert(false, 'تعذّرت استعادة موافقة التصوير بعد 3 جولات');
+}
+
 /* ---------------------------------- جلسة الديمو ---------------------------------- */
 
 async function demoLogin(page) {
@@ -415,9 +564,11 @@ const tests = [
     title: 'الدخول التجريبي والوصول للرئيسية',
     async run(page) {
       await demoLogin(page);
-      await waitBodyText(page, 'حاضر النهارده');
+      // «حاضر النهارده» نص قديم لم يعد يُرسم على الرئيسية (العدّاد
+      // رقم + تسمية «حاضر») — الانتظار على عنوان الملخص الظاهر فعلاً.
+      await waitBodyText(page, 'ملخص النهارده');
       const txt = await bodyText(page);
-      assert(txt.includes('حاضر النهارده'), 'الرئيسية لا تعرض عدّاد الحضور');
+      assert(txt.includes('حاضر'), 'الرئيسية لا تعرض عدّاد الحضور');
     },
   },
   {
@@ -495,6 +646,8 @@ const tests = [
     title: 'دورة الإثباتات (اعتماد): إصدار فاتورة ← دفع من البوابة ← اعتماد ← نزول الرصيد (ق١٨)',
     async run(page, ctx) {
       await ensureSession(page);
+      // أعد ضبط الرصيد أولاً: جولات سابقة قد تكون سددت الفاتورة كاملة
+      await resetYoussefBalance(page);
       // فاتورة بذرة الديمو عن الشهر الماضي فقط — أصدِر فواتير الشهر الحالي
       await page.goto(BASE + '/invoices', { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
       await clickAriaLabel(page, 'إصدار الفواتير');
@@ -603,18 +756,13 @@ const tests = [
     async run(page, ctx) {
       await ensureSession(page);
       await page.goto(BASE + '/today', { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
-      // فصل «الزهور» تحديداً: لا يلمسه أي تدفق آخر، فيبقى يومه بلا حضور مسجل
-      // مهما تكررت الجولات (البراعم يستخدمه 04 وتلوثه جولات 09 السابقة)
+      // فصل «الزهور» تحديداً: لا يلمسه أي تدفق آخر (البراعم يستخدمه 04) —
+      // لكن جولات 09 نفسها تستهلك زر «وصل» (واحد كل جولة) فبعد جولتين
+      // لا يبقى زر — التراجع عن وصولٍ سابق يحرّر زراً (التراجع الآن
+      // يحذف السجل فعلاً فيعود «وصل»، بعد إصلاح زر التراجع).
       await waitBodyText(page, 'الزهور');
       await clickByText(page, 'الزهور');
       await page.waitForFunction(() => location.pathname.startsWith('/today/'), { timeout: WAIT_TIMEOUT });
-      await page.waitForFunction(
-        () =>
-          [...document.querySelectorAll('button')].some(
-            (b) => b.innerText && b.innerText.replace('✓', '').trim() === 'وصل',
-          ),
-        { timeout: WAIT_TIMEOUT },
-      );
       const countArrivedButtons = async () =>
         page.evaluate(
           () =>
@@ -622,6 +770,23 @@ const tests = [
               (b) => b.innerText && b.innerText.replace('✓', '').trim() === 'وصل',
             ).length,
         );
+      if ((await countArrivedButtons()) === 0) {
+        await clickAriaLabel(page, 'تراجع');
+        await page.waitForFunction(
+          () =>
+            [...document.querySelectorAll('button')].some(
+              (b) => b.innerText && b.innerText.replace('✓', '').trim() === 'وصل',
+            ),
+          { timeout: WAIT_TIMEOUT },
+        );
+      }
+      await page.waitForFunction(
+        () =>
+          [...document.querySelectorAll('button')].some(
+            (b) => b.innerText && b.innerText.replace('✓', '').trim() === 'وصل',
+          ),
+        { timeout: WAIT_TIMEOUT },
+      );
       const before = await countArrivedButtons();
       assert(before > 0, 'لا طفل بلا وصول اليوم في البذرة — لا يمكن اختبار الأوفلاين');
       await page.setOfflineMode(true);
@@ -691,6 +856,9 @@ const tests = [
     title: 'سحب موافقة التصوير: صور ظاهرة في البوابة ← سحب الموافقة ← اختفاء الصور فوراً',
     async run(page, ctx) {
       await ensureSession(page);
+      // أعد موافقة التصوير أولاً إن كانت مسحوبة من جولة سابقة ماتت
+      // في المنتصف — وإلا لن تظهر «صور اليوم» في البوابة أصلاً.
+      await ensurePhotoConsent(page);
       // 1) ارفع صورة ليوسف من صفحة التقارير (البذرة بلا صور)
       await page.goto(BASE + '/reports', { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
       await clickByText(page, 'تصوير / إضافة صور');
@@ -739,17 +907,10 @@ const tests = [
       } finally {
         await portalPage2.close().catch(() => {});
       }
-      // 5) استعد الحالة: أعد الموافقة كما كانت
-      await page.goto(BASE + '/children', { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
-      await clickByText(page, 'يوسف تجريبي');
-      await page.waitForFunction(() => location.pathname.startsWith('/children/'), { timeout: WAIT_TIMEOUT });
-      await page.evaluate(() => {
-        const labels = [...document.querySelectorAll('label')];
-        const label = labels.find((l) => l.innerText && l.innerText.includes('موافقة التصوير'));
-        const input = label?.querySelector('input[type="checkbox"]');
-        if (input && !input.checked) input.click();
-      });
-      await waitBodyText(page, '📷');
+      // 5) استعد الحالة: أعد الموافقة كما كانت — بنفس حلقة إعادة
+      // المحاولة في ensurePhotoConsent (النقرة الواحدة بلا إعادة
+      // كانت تفشل حفظها أحياناً تحت الريلاي المتذبذب فلا تظهر 📷).
+      await ensurePhotoConsent(page);
     },
   },
 ];

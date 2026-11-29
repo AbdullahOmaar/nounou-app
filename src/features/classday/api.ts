@@ -151,6 +151,28 @@ export async function upsertAttendance(payload: AttendanceUpsert): Promise<void>
   if (error) throw error
 }
 
+/**
+ * حذف سجل حضور (تراجع اليوم) — الصف يختفي فيعود زر «وصل».
+ * التراجع السابق كان upsert بحالة present وتاريخ وصول null فيبقي
+ * البطاقة على زر «تسليم» لطفل لم يصل أصلاً؛ الحذف هو التمثيل الصحيح
+ * لـ«لم يصل بعد». السياسة attendance_att_delete (0004) موجودة أصلاً
+ * وتقيد الحذف بصلاحية can_take_attendance — بلا مهاجرة جديدة.
+ */
+export async function deleteAttendance(
+  nurseryId: string,
+  classDayId: string,
+  childId: string,
+): Promise<void> {
+  const db = requireSupabase()
+  const { error } = await db
+    .from('attendance')
+    .delete()
+    .eq('nursery_id', nurseryId)
+    .eq('class_day_id', classDayId)
+    .eq('child_id', childId)
+  if (error) throw error
+}
+
 export async function findChildByCode(
   nurseryId: string,
   code: string,

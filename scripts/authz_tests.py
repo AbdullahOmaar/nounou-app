@@ -534,6 +534,18 @@ def main():
             check(f"staff without {key} cannot insert into {table}",
                   s in (401, 403), f"got {s} {str(b)[:80]}")
 
+        # التراجع بلا صلاحية: الحذف مرفوض ويبقى الصف (سياسة
+        # attendance_att_delete منذ 0004 — بلا can_take_attendance يُرفض)
+        del_att_no = one(ref,
+                         "insert into attendance (nursery_id, class_day_id, child_id, status) "
+                         f"values ('{nursery_a}', '{a_day}', '{a_child2}', 'present') returning id")["id"]
+        s, b = rest(url, anon, "DELETE",
+                    f"/rest/v1/attendance?id=eq.{del_att_no}", jwt=staff_jwt)
+        still = one(ref, f"select count(*) as c from attendance where id = '{del_att_no}'")
+        check("staff without can_take_attendance cannot delete attendance",
+              int(still.get("c", 0)) == 1, f"got {s} {str(b)[:80]}")
+        sql(ref, f"delete from attendance where id = '{del_att_no}'")
+
         # ---------- STAFF بكل الصلاحيات ----------
         print("STAFF (all permissions):")
         sql(ref, "update nursery_members set permissions = "
@@ -573,6 +585,18 @@ def main():
                           "child_id": a_child1, "status": "present"})
         check("staff with can_take_attendance can insert attendance",
               s in (200, 201), f"got {s} {str(b)[:120]}")
+
+        # التراجع بصلاحية: حذف صف الحضور ينجح ويختفي الصف
+        # (إصلاح زر التراجع — كان upsert بحالة present وتاريخ null
+        # فيبقي البطاقة على زر «تسليم» لطفل لم يصل)
+        del_att_ok = one(ref,
+                         "insert into attendance (nursery_id, class_day_id, child_id, status) "
+                         f"values ('{nursery_a}', '{staff_day}', '{a_child2}', 'present') returning id")["id"]
+        s, b = rest(url, anon, "DELETE",
+                    f"/rest/v1/attendance?id=eq.{del_att_ok}", jwt=staff_jwt)
+        gone = one(ref, f"select count(*) as c from attendance where id = '{del_att_ok}'")
+        check("staff with can_take_attendance can delete attendance (undo)",
+              int(gone.get("c", 1)) == 0, f"got {s} {str(b)[:80]}")
 
         # ---------- 3A-378: حراس السلامة (0017) ----------
         print("3A-378 GUARDS (0017):")

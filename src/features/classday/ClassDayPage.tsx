@@ -43,7 +43,7 @@ export function ClassDayPage() {
   const date = todayISO()
   const day = useClassDay(classId, date)
   const children = useDayChildren(classId, day.data?.id)
-  const { write, queued, actorId, nurseryId } = useAttendanceWriter()
+  const { write, remove, queued, actorId, nurseryId } = useAttendanceWriter()
   const showToast = useToast()
   const [search, setSearch] = useState('')
   const [pickupChild, setPickupChild] = useState<api.DayChild | null>(null)
@@ -109,19 +109,14 @@ export function ClassDayPage() {
   }
 
   function undoDay(d: api.DayChild) {
-    write.mutate({
-      ...basePayload(d),
-      status: 'present',
-      arrived_at: null,
-      arrived_by: null,
-      arrival_method: null,
-      picked_up_at: null,
-      picked_up_by: null,
-      picked_up_guardian: false,
-      picked_up_guardian_id: null,
-      handed_by: null,
-      pickup_code_used: false,
-    })
+    // التراجع = حذف سجل اليوم فيعود زر «وصل» (لا upsert بحالة present
+    // وتاريخ null — تلك كانت تبقي البطاقة على زر «تسليم» لطفل لم يصل).
+    // أوفلاين: الحذف يفشل فوراً ويُظهر خطأً (بلا طابور حذف أوفلاين بعد).
+    if (!day.data) return
+    remove.mutate(
+      { classDayId: day.data.id, childId: d.child.id },
+      { onError: () => showToast(t('common.errorGeneric'), 'error') },
+    )
   }
 
   async function handleScan(code: string) {
