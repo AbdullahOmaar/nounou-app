@@ -4,7 +4,7 @@ import { useCurrentNursery } from '../../hooks/useCurrentNursery'
 import { useAuth } from '../../lib/AuthProvider'
 import { invalidatePrefixes } from '../../lib/invalidate'
 import * as api from './api'
-import { enqueueAttendance, flushQueue, pendingCount } from './offlineQueue'
+import { enqueueAttendance, enqueueDelete, flushQueue, pendingCount } from './offlineQueue'
 
 /** حالة الاتصال الحية (أحداث online/offline) */
 export function useOnlineStatus(): boolean {
@@ -74,7 +74,11 @@ export function useAttendanceWriter() {
     setQueued(pendingCount(nurseryId))
     const flush = async () => {
       if (!navigator.onLine) return
-      const n = await flushQueue(nurseryId, api.upsertAttendance)
+      const n = await flushQueue(nurseryId, {
+        write: api.upsertAttendance,
+        remove: (classDayId, childId) =>
+          api.deleteAttendance(nurseryId, classDayId, childId),
+      })
       if (n > 0) {
         invalidatePrefixes(qc, ['day-children', 'home'])
       }
@@ -114,10 +118,9 @@ export function useAttendanceWriter() {
   })
 
   /**
-   * حذف سجل حضور (تراجع اليوم) — بلا طابور أوفلاين: الحذف لا يمثَّل
-   * كـupsert في الطابور الحالي، فعند انقطاع الاتصال يفشل فوراً
-   * ويُظهر المتصل خطأً (المعلمة تظهر الخطأ للمستخدم) — طابور الحذف
-   * الأوفلاين تحسين لاحق، لا جزء من هذا الإصلاح.
+   * حذف سجل حضور (تراجع اليوم) — مع طابور أوفلاين: عند انقطاع الاتصال
+   * يُطابَق الحذف ويُفرَّغ عند عودة النت (نفس نمط كتابة الحضور)؛
+   * وخطأ 'no-nursery' لا يُطابَق أبدًا (ليس فشل اتصال).
    */
   const remove = useMutation({
     networkMode: 'always',
@@ -125,6 +128,12 @@ export function useAttendanceWriter() {
       if (!nurseryId) throw new Error('no-nursery')
       if (!navigator.onLine) throw new Error('offline')
       await api.deleteAttendance(nurseryId, args.classDayId, args.childId)
+    },
+    onError: (err, args) => {
+      if (nurseryId && err instanceof Error && err.message === 'offline') {
+        enqueueDelete(nurseryId, args.classDayId, args.childId)
+        setQueued(pendingCount(nurseryId))
+      }
     },
     onSettled: () => {
       invalidatePrefixes(qc, ['day-children', 'home'])
