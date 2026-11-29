@@ -113,7 +113,25 @@ export function useAttendanceWriter() {
     },
   })
 
-  return { write, queued, actorId: user?.id ?? null, nurseryId }
+  /**
+   * حذف سجل حضور (تراجع اليوم) — بلا طابور أوفلاين: الحذف لا يمثَّل
+   * كـupsert في الطابور الحالي، فعند انقطاع الاتصال يفشل فوراً
+   * ويُظهر المتصل خطأً (المعلمة تظهر الخطأ للمستخدم) — طابور الحذف
+   * الأوفلاين تحسين لاحق، لا جزء من هذا الإصلاح.
+   */
+  const remove = useMutation({
+    networkMode: 'always',
+    mutationFn: async (args: { classDayId: string; childId: string }) => {
+      if (!nurseryId) throw new Error('no-nursery')
+      if (!navigator.onLine) throw new Error('offline')
+      await api.deleteAttendance(nurseryId, args.classDayId, args.childId)
+    },
+    onSettled: () => {
+      invalidatePrefixes(qc, ['day-children', 'home'])
+    },
+  })
+
+  return { write, remove, queued, actorId: user?.id ?? null, nurseryId }
 }
 
 export function useChildAttendance(childId: string | undefined) {
