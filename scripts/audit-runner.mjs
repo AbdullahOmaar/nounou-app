@@ -22,6 +22,9 @@ async function startMockServer() {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     try {
+      // Mock-server health check on loopback only (127.0.0.1, dev audit script):
+      // no real network and no user data — the http scheme is intentional here.
+      // nosemgrep: typescript.react.security.react-insecure-request
       const res = await fetch(`http://127.0.0.1:${MOCK_PORT}/auth/v1/user`);
       if (res.status === 200) return child;
     } catch {}
@@ -163,14 +166,60 @@ async function auditTouchTargets(page) {
 
 async function checkOverflow(page) {
   return await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
     const scrollWidth = document.documentElement.scrollWidth;
     const clientWidth = document.documentElement.clientWidth;
     const hasHorizontalOverflow = scrollWidth > clientWidth;
+    // العناصر الثابتة (fixed) تهرب من فحص المستند كله: لا توسّع scrollWidth
+    // أبدًا — فحبّة عائمة معلّقة خارج الشاشة تمرّ بصفر وهي مقصوصة فعلًا.
+    // والعناصر المخفية داخل ممرِّر أفقي: لا تظهر في scrollWidth أيضًا —
+    // تُسمّى هنا ليفرّق التدقيق بين ممرِّر مقصود وصفّ مقصوص.
+    const fixedOutside = [];
+    const hiddenInScroller = [];
+    const isVisible = (el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return false;
+      const cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+    };
+    const describe = (el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        tag: el.tagName.toLowerCase(),
+        cls: String(el.className).slice(0, 60),
+        left: Math.round(r.left),
+        right: Math.round(r.right)
+      };
+    };
+    for (const el of document.querySelectorAll('body *')) {
+      if (!isVisible(el)) continue;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (cs.position === 'fixed' && (r.left < -1 || r.right > vw + 1)) {
+        fixedOutside.push(describe(el));
+        continue;
+      }
+      // أقرب سلف ممرِّر أفقي: المحتوى المتخطي لصندوقه الظاهر مخفي بالتمرير.
+      let p = el.parentElement;
+      while (p) {
+        const pcs = getComputedStyle(p);
+        if (pcs.overflowX === 'auto' || pcs.overflowX === 'scroll') {
+          const pr = p.getBoundingClientRect();
+          if (r.left < pr.left - 1 || r.right > pr.right + 1) {
+            hiddenInScroller.push({ ...describe(el), scroller: String(p.className).slice(0, 40) });
+          }
+          break;
+        }
+        p = p.parentElement;
+      }
+    }
     return {
       hasHorizontalOverflow,
       scrollWidth,
       clientWidth,
-      diff: scrollWidth - clientWidth
+      diff: scrollWidth - clientWidth,
+      fixedOutside: fixedOutside.slice(0, 10),
+      hiddenInScroller: hiddenInScroller.slice(0, 10)
     };
   });
 }
@@ -269,6 +318,19 @@ async function main() {
             await page.goto(`${BASE}${screen.path}`, { waitUntil: 'networkidle0', timeout: 20000 });
             await sleep(500); // Allow render animations
 
+            // A Fab settles from its expanded label to icon-only after 2.6s;
+            // a fullPage capture taken mid-collapse displaces the fixed pill,
+            // so wait for the collapse AND let the 300ms transition finish
+            // before measuring or screenshotting.
+            // (No Fab on the screen → the wait returns immediately.)
+            try {
+              await page.waitForFunction(
+                () => !document.querySelector('[data-expanded="true"]'),
+                { timeout: 4000 }
+              );
+              await sleep(400); // collapse transition (300ms) must settle
+            } catch {}
+
             // Confirm locale state
             const pageDir = await page.evaluate(() => document.documentElement.dir);
             const pageLang = await page.evaluate(() => document.documentElement.lang);
@@ -293,12 +355,14 @@ async function main() {
               actualLang: pageLang,
               overflow: overflow.hasHorizontalOverflow,
               overflowDiff: overflow.diff,
+              fixedOutside: overflow.fixedOutside,
+              hiddenInScroller: overflow.hiddenInScroller,
               touchTotal: touchTargets.total,
               touchCompliant: touchTargets.compliant,
               touchNonCompliant: touchTargets.nonCompliantCount,
               smallTargets: touchTargets.smallTargets,
               screenshot: `${runId}.png`,
-              status: overflow.hasHorizontalOverflow ? 'FAIL_OVERFLOW' : 'PASS'
+              status: overflow.hasHorizontalOverflow || overflow.fixedOutside.length > 0 ? 'FAIL_OVERFLOW' : 'PASS'
             };
 
             results.push(itemResult);
@@ -306,10 +370,11 @@ async function main() {
             console.log(
               `${statusIcon} [${vp.name}|${loc}] ${screen.title} (${screen.path}) ` +
               `dir=${pageDir} targets=${touchTargets.compliant}/${touchTargets.total} ` +
-              `overflow=${overflow.hasHorizontalOverflow ? `+${overflow.diff}px` : 'none'}`
+              `overflow=${overflow.hasHorizontalOverflow ? `+${overflow.diff}px` : 'none'} ` +
+              `fixed=${overflow.fixedOutside.length} hidden-in-scroller=${overflow.hiddenInScroller.length}`
             );
           } catch (err) {
-            console.error(`✗ Error on ${screen.title} [${vp.name}|${loc}]:`, err.message);
+            console.error('✗ Error on %s [%s|%s]: %s', screen.title, vp.name, loc, err.message);
             results.push({
               screenId: screen.id,
               title: screen.title,
@@ -320,6 +385,50 @@ async function main() {
               error: err.message
             });
           }
+        }
+      }
+    }
+
+    // 2b. 375px captures for the two screens QA flagged (freeze-gate
+    // follow-up): the main audit covers 360w/390w only, and the QA 375px
+    // gate needs these two fixed screens at 375px as well.
+    console.log('\n================ 375px captures (fixed screens) ================');
+    const FIXED_375 = [
+      { id: '10_invoices', path: '/invoices', title: 'Invoices List' },
+      { id: '13_reports', path: '/reports', title: 'Reports & Photos' }
+    ];
+    for (const loc of LOCALES) {
+      await page.evaluate((l) => {
+        localStorage.setItem('nounou-locale', l);
+        document.documentElement.lang = l;
+        document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr';
+        window.dispatchEvent(new Event('storage'));
+      }, loc);
+      await page.setViewport({
+        width: 375,
+        height: 780,
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        isMobile: true
+      });
+      for (const screen of FIXED_375) {
+        try {
+          await page.goto(`${BASE}${screen.path}`, { waitUntil: 'networkidle0', timeout: 20000 });
+          await sleep(500);
+          try {
+            await page.waitForFunction(
+              () => !document.querySelector('[data-expanded="true"]'),
+              { timeout: 4000 }
+            );
+            await sleep(400); // collapse transition (300ms) must settle
+          } catch {}
+          await page.screenshot({
+            path: path.join(ARTIFACTS_DIR, 'screenshots', `${screen.id}_375w_${loc}.png`),
+            fullPage: true
+          });
+          console.log(`✓ [375w|${loc.toUpperCase()}] ${screen.title}`);
+        } catch (err) {
+          console.error('✗ Error on %s [%s|%s]: %s', screen.title, '375w', loc, err.message);
         }
       }
     }

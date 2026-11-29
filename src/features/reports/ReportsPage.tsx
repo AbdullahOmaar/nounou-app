@@ -177,7 +177,7 @@ export function ReportsPage() {
       <div className="flex flex-col gap-3">
         {MEALS.map((meal) => (
           <Field key={meal} label={mealLabel(meal)}>
-            <ChipRow>
+            <ChipRow wrap>
               {ATE.map((a) => (
                 <Chip
                   key={a}
@@ -193,7 +193,7 @@ export function ReportsPage() {
           </Field>
         ))}
         <Field label={t('reports.mealSource')}>
-          <ChipRow>
+          <ChipRow wrap>
             <Chip
               active={draft.source === 'home'}
               onClick={() => setDraft({ ...draft, source: 'home' })}
@@ -234,7 +234,7 @@ export function ReportsPage() {
           />
         </Field>
         <Field label={t('reports.mood')}>
-          <ChipRow>
+          <ChipRow wrap>
             {MOODS.map((m) => (
               <Chip
                 key={m}
