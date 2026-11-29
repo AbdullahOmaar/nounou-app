@@ -405,7 +405,7 @@ export function ReportsPage() {
       <div className="flex flex-col gap-3">
         {MEALS.map((meal) => (
           <Field key={meal} label={mealLabel(meal)}>
-            <ChipRow>
+            <ChipRow wrap>
               {ATE.map((a) => (
                 <Chip
                   key={a}
@@ -421,7 +421,7 @@ export function ReportsPage() {
           </Field>
         ))}
         <Field label={t('reports.mealSource')}>
-          <ChipRow>
+          <ChipRow wrap>
             <Chip
               active={draft.source === 'home'}
               onClick={() => setDraft({ ...draft, source: 'home' })}
@@ -462,7 +462,7 @@ export function ReportsPage() {
           />
         </Field>
         <Field label={t('reports.mood')}>
-          <ChipRow>
+          <ChipRow wrap>
             {MOODS.map((m) => (
               <Chip
                 key={m}
@@ -1107,11 +1107,11 @@ function PhotosSection({
               )}
               {canPhotos && (
                 <button
-                  className="absolute top-1 end-1 w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center cursor-pointer border-0"
+                  className="absolute top-1 end-1 w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-black/50 text-white flex items-center justify-center cursor-pointer border-0 hover:bg-black/70 transition-colors"
                   aria-label={t('reports.deletePhoto')}
                   onClick={() => setDeleteTarget(p)}
                 >
-                  <Trash2 size={15} />
+                  <Trash2 size={18} />
                 </button>
               )}
             </div>

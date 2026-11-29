@@ -96,7 +96,16 @@ export function Chip({
   )
 }
 
-export function ChipRow({ children }: { children: ReactNode }) {
+/**
+ * صف رقائق — افتراضيًا تمرير أفقي بلا شريط ظاهر (فلاتر/قوائم طويلة).
+ * `wrap`: التفاف لسطرين بدل التمرير — لصفوف الخيارات الثابتة القصيرة
+ * (وجبات/مزاج التقرير اليومي) حيث يجب أن تكون كل الخيارات ظاهرة دائمًا
+ * ولا يُقبل أن تُقصّ رقاقة خلف حافة التمرير (CR على #13).
+ */
+export function ChipRow({ children, wrap }: { children: ReactNode; wrap?: boolean }) {
+  if (wrap) {
+    return <div className="flex flex-wrap gap-2 pb-1 mb-3">{children}</div>
+  }
   return (
     <div className="flex gap-2 overflow-x-auto no-scrollbar chip-row-fade pb-1 mb-3 -mx-1 px-1">
       {children}
