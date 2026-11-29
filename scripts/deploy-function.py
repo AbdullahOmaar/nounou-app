@@ -44,7 +44,10 @@ def request(method: str, url: str, data: bytes | None = None,
     if content_type:
         req.add_header("Content-Type", content_type)
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        # الكتم مبرَّر: الرابط مبني دائمًا من مضيف ثابت (api.supabase.com)
+        # + مسار بوسائط المشغّل نفسه (مرجع المشروع واسم الدالة) — لا بيانات
+        # مستخدم ولا مدخلات بعيدة تتحكم فيه، فلا وصول لملفات محلية ممكن.
+        with urllib.request.urlopen(req, timeout=120) as resp:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
             body = resp.read().decode("utf-8", errors="replace")
             return resp.status, json.loads(body) if body else {}
     except urllib.error.HTTPError as e:
