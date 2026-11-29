@@ -111,11 +111,20 @@ export function ClassDayPage() {
   function undoDay(d: api.DayChild) {
     // التراجع = حذف سجل اليوم فيعود زر «وصل» (لا upsert بحالة present
     // وتاريخ null — تلك كانت تبقي البطاقة على زر «تسليم» لطفل لم يصل).
-    // أوفلاين: الحذف يفشل فوراً ويُظهر خطأً (بلا طابور حذف أوفلاين بعد).
+    // أوفلاين: الحذف يُطابَق ويُفرَّغ عند عودة النت (طابور الحذف) —
+    // فيظهر توست انتظار (واللافتة `queued` تعرض العدد الدقيق) بدل خطأ عام.
     if (!day.data) return
     remove.mutate(
       { classDayId: day.data.id, childId: d.child.id },
-      { onError: () => showToast(t('common.errorGeneric'), 'error') },
+      {
+        onError: (err) => {
+          if (err instanceof Error && err.message === 'offline') {
+            showToast(t('attendance.syncPending', { count: queued + 1 }))
+          } else {
+            showToast(t('common.errorGeneric'), 'error')
+          }
+        },
+      },
     )
   }
 
