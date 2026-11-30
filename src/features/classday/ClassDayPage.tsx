@@ -1,22 +1,23 @@
 import { Suspense, lazy, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Camera, Check, Clock, Home, QrCode, Undo2, X } from 'lucide-react'
-import { Avatar } from '../../components/ui/Avatar'
+import { QrCode } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
-import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState, LoadingState } from '../../components/ui/states'
-import { Field, TextInput } from '../../components/ui/form'
-import { Sheet } from '../../components/ui/Sheet'
 import { useToast } from '../../components/ui/toast'
 import { useT } from '../../i18n'
-import { formatClock12, fmtWeekdayDate, todayISO } from '../../lib/format'
+import { todayISO } from '../../lib/format'
 import { useCurrentNursery } from '../../hooks/useCurrentNursery'
 import { useClasses } from '../classes/hooks'
 import { enqueuePickupCode } from '../settings/whatsapp'
 import { useNurserySettings } from '../settings/hooks'
 import * as api from './api'
 import { useAttendanceWriter, useClassDay, useDayChildren } from './hooks'
+import { ChildCard } from './detail/ChildCard'
+import { DayHeader } from './detail/DayHeader'
+import { PickupLog } from './detail/PickupLog'
+import { PickupSheet } from './detail/PickupSheet'
+import { ProgressCard } from './detail/ProgressCard'
 // ماسح QR يُحمَّل كسولاً عند أول فتح فقط (3A-335): مكتبة @zxing/browser
 // كانت تضخّم حزمة شاشة اليوم (486KB) رغم أن المسح فعل اختياري نادر،
 // فصارت حزمة منفصلة لا تصل الجهاز إلا عند ضغط زر المسح.
@@ -182,6 +183,34 @@ export function ClassDayPage() {
     setCodeError(false)
   }
 
+  async function sendPickupCode() {
+    if (!pickupChild) return
+    setSendingCode(true)
+    try {
+      const map = await api.ensurePickupCodes(
+        nurseryId!,
+        [pickupChild.child.id],
+        date,
+      )
+      const code = map.get(pickupChild.child.id)
+      if (!code) throw new Error('no_code')
+      const status = await enqueuePickupCode(
+        nurseryId!,
+        pickupChild.child.id,
+        code,
+      )
+      showToast(
+        status === 'queued'
+          ? t('attendance.codeQueued')
+          : t('attendance.codeBlocked'),
+      )
+    } catch {
+      showToast(t('common.errorGeneric'), 'error')
+    } finally {
+      setSendingCode(false)
+    }
+  }
+
   if (day.isPending || children.isPending) return <LoadingState />
   if (day.isError || children.isError || !day.data)
     return (
@@ -193,50 +222,14 @@ export function ClassDayPage() {
 
   return (
     <div className="flex flex-col gap-3">
-      {/* هوية نونو — الموجة 1: ترويسة الفصل + شريحة التاريخ الكامل
-          (يوم الأسبوع + التاريخ من إصلاح الإنتاج D1/D8 — مثبّت على القاهرة) */}
-      <div className="flex items-center justify-between">
-        <h1 className="type-title">{className}</h1>
-        <span className="type-badge bg-soft text-primary rounded-full px-2.5 py-1">
-          {fmtWeekdayDate(date)}
-        </span>
-      </div>
+      <DayHeader
+        className={className}
+        date={date}
+        search={search}
+        onSearchChange={setSearch}
+      />
 
-      <div className="relative flex-1">
-        <TextInput
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('attendance.searchPlaceholder')}
-        />
-      </div>
-
-      {/* بطاقة تقدّم التسجيل: عنوان + عدّاد + شريط كهرماني + تلميح */}
-      <Card className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <span className="type-section">{t('attendance.progressTitle')}</span>
-          <span className="flex items-center gap-2">
-            {queued > 0 && (
-              <span className="type-badge text-bad-text bg-bad-soft rounded-full px-2 py-1">
-                {t('attendance.syncPending', { count: queued })}
-              </span>
-            )}
-            <span className="type-section text-accent-text">
-              {t('attendance.progress', { done: doneCount, total })}
-            </span>
-          </span>
-        </div>
-        <div className="h-2.5 rounded-full bg-soft overflow-hidden">
-          <div
-            className="h-full bg-accent transition-all"
-            style={{ width: total ? `${(doneCount / total) * 100}%` : '0%' }}
-          />
-        </div>
-        {total - doneCount > 0 && (
-          <p className="type-secondary text-muted">
-            {t('attendance.progressRemaining', { count: total - doneCount })}
-          </p>
-        )}
-      </Card>
+      <ProgressCard queued={queued} doneCount={doneCount} total={total} />
 
       {/* زر QR الكهرماني — الإجراء البارز في الشاشة */}
       <Button
@@ -253,121 +246,24 @@ export function ClassDayPage() {
         <EmptyState title={t('children.emptyTitle')} hint={t('children.emptyBody')} />
       ) : (
         <div className="flex flex-col gap-2">
-          {list.map((d) => {
-            const att = d.attendance
-            const picked = Boolean(att?.picked_up_at)
-            return (
-              <Card key={d.child.id} className="flex flex-col gap-2 py-3">
-                <div className="flex items-center gap-2 min-h-[56px]">
-                  <Avatar name={d.child.full_name} />
-                  <div className="min-w-0">
-                    <div className="type-body truncate">{d.child.full_name}</div>
-                    <div className="type-badge text-muted">
-                      {!att
-                        ? t('attendance.notYetArrived')
-                        : att.status === 'absent'
-                          ? t('attendance.absent')
-                          : att.status === 'leave'
-                            ? t('attendance.leave')
-                            : picked
-                              ? t('attendance.pickedUpAt', {
-                                  time: formatClock12(att.picked_up_at!),
-                                })
-                              : t('attendance.arrivedAt', {
-                                  time: formatClock12(att.arrived_at ?? ''),
-                                })}
-                    </div>
-                  </div>
-                </div>
-                {canAttend && !picked && (
-                  <div className="flex gap-1.5">
-                    {!att || att.status !== 'present' ? (
-                      <>
-                        <Button
-                          className="flex-1"
-                          onClick={() => markArrived(d)}
-                        >
-                          <Check size={16} />
-                          {t('attendance.markArrived')}
-                        </Button>
-                        <Button
-                          variant="soft"
-                          onClick={() => markStatus(d, 'absent')}
-                          aria-label={t('attendance.markAbsent')}
-                        >
-                          <X size={16} />
-                          {t('attendance.markAbsent')}
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        variant="soft"
-                        className="flex-1"
-                        onClick={() => {
-                          void ensureCodes()
-                          setPickupChild(d)
-                        }}
-                      >
-                        <Home size={16} />
-                        {t('attendance.pickUp')}
-                      </Button>
-                    )}
-                    {att && (
-                      <Button
-                        variant="ghost"
-                        onClick={() => undoDay(d)}
-                        aria-label={t('attendance.undo')}
-                      >
-                        <Undo2 size={16} />
-                      </Button>
-                    )}
-                  </div>
-                )}
-                {picked && (
-                  <div className="flex items-center gap-1 type-badge text-good-text">
-                    <Clock size={14} />
-                    {t('attendance.pickedUp')}
-                  </div>
-                )}
-              </Card>
-            )
-          })}
+          {list.map((d) => (
+            <ChildCard
+              key={d.child.id}
+              d={d}
+              canAttend={canAttend}
+              onArrived={(child) => markArrived(child)}
+              onMarkStatus={(child, status) => markStatus(child, status)}
+              onPickup={(child) => {
+                void ensureCodes()
+                setPickupChild(child)
+              }}
+              onUndo={(child) => undoDay(child)}
+            />
+          ))}
         </div>
       )}
 
-      {(() => {
-        const picked = list.filter((d) => d.attendance?.picked_up_at)
-        if (picked.length === 0) return null
-        return (
-          <Card className="flex flex-col gap-2">
-            <h2 className="type-section">{t('attendance.pickupLogTitle')}</h2>
-            {picked.map((d) => {
-              const g = d.guardians.find(
-                (x) => x.id === d.attendance?.picked_up_guardian_id,
-              )
-              const person = d.pickupPersons.find(
-                (x) => x.id === d.attendance?.picked_up_by,
-              )
-              return (
-                <div
-                  key={d.child.id}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <span className="type-body">{d.child.full_name}</span>
-                  <span className="type-badge text-muted">
-                    {(d.attendance?.picked_up_at ?? '').slice(11, 16)}
-                    {' • '}
-                    {g?.full_name ?? person?.full_name ?? ''}
-                    {d.attendance?.pickup_code_used
-                      ? ` • ${t('attendance.pickupLogCodeUsed')}`
-                      : ''}
-                  </span>
-                </div>
-              )
-            })}
-          </Card>
-        )
-      })()}
+      <PickupLog list={list} />
 
       {/* إقفال اليوم: زر واحد أسفل — إرسال تقارير اليوم (الخطوة التي
           تُقفِل اليوم فعلياً في المنتج؛ لا زر إغلاق وهمي بلا تنفيذ) */}
@@ -377,115 +273,25 @@ export function ClassDayPage() {
         </Button>
       )}
 
-      <Sheet
-        open={Boolean(pickupChild)}
-        onClose={() => setPickupChild(null)}
-        title={
-          pickupChild
-            ? t('attendance.pickupSheetTitle', { name: pickupChild.child.full_name })
-            : ''
+      <PickupSheet
+        pickupChild={pickupChild}
+        codeEnabled={codeEnabled}
+        showSendCode={
+          codeEnabled && nursery.status === 'ready' && nursery.isOwner
         }
-      >
-        {pickupChild && (
-          <div className="flex flex-col gap-3">
-            <p className="type-secondary text-muted">{t('attendance.pickupSheetHint')}</p>
-            {codeEnabled && (
-              <Field label={t('attendance.pickupCodeLabel')}>
-                <TextInput
-                  dir="ltr"
-                  inputMode="numeric"
-                  value={pickupCode}
-                  onChange={(e) => {
-                    setPickupCode(e.target.value)
-                    setCodeError(false)
-                  }}
-                  placeholder="------"
-                />
-                {codeError && (
-                  <span className="type-badge text-bad-text">
-                    {t('attendance.pickupCodeWrong')}
-                  </span>
-                )}
-              </Field>
-            )}
-            {codeEnabled && nursery.status === 'ready' && nursery.isOwner && (
-              <Button
-                variant="ghost"
-                disabled={sendingCode}
-                onClick={async () => {
-                  setSendingCode(true)
-                  try {
-                    const map = await api.ensurePickupCodes(
-                      nurseryId!,
-                      [pickupChild.child.id],
-                      date,
-                    )
-                    const code = map.get(pickupChild.child.id)
-                    if (!code) throw new Error('no_code')
-                    const status = await enqueuePickupCode(
-                      nurseryId!,
-                      pickupChild.child.id,
-                      code,
-                    )
-                    showToast(
-                      status === 'queued'
-                        ? t('attendance.codeQueued')
-                        : t('attendance.codeBlocked'),
-                    )
-                  } catch {
-                    showToast(t('common.errorGeneric'), 'error')
-                  } finally {
-                    setSendingCode(false)
-                  }
-                }}
-              >
-                {t('attendance.sendCodeWhatsapp')}
-              </Button>
-            )}
-            {pickupChild.guardians.map((g) => (
-              <Button
-                key={g.id}
-                variant="soft"
-                className="justify-start"
-                onClick={() => confirmPickup(null, true, g.id)}
-              >
-                {g.full_name}
-                <span className="type-badge text-good-text">
-                  {t('attendance.pickupGuardianBadge')}
-                </span>
-              </Button>
-            ))}
-            {pickupChild.pickupPersons.length === 0 && pickupChild.guardians.length === 0 ? (
-              <p className="type-secondary text-bad-text">
-                {t('attendance.noPickupPersons')}
-              </p>
-            ) : (
-              pickupChild.pickupPersons.map((p) => (
-                <Button
-                  key={p.id}
-                  variant="soft"
-                  className="justify-start"
-                  onClick={() => confirmPickup(p.id, false)}
-                >
-                  <Camera size={16} className="hidden" />
-                  {p.full_name}
-                  <span className="type-badge text-muted">
-                    {p.relation === 'father'
-                      ? t('children.relFather')
-                      : p.relation === 'mother'
-                        ? t('children.relMother')
-                        : p.relation === 'grandparent'
-                          ? t('children.relGrandparent')
-                          : p.relation === 'driver'
-                            ? t('children.relDriver')
-                            : t('children.relOther')}
-                  </span>
-                </Button>
-              ))
-            )}
-          </div>
-        )}
-      </Sheet>
+        pickupCode={pickupCode}
+        codeError={codeError}
+        sendingCode={sendingCode}
+        onClose={() => setPickupChild(null)}
+        onCodeChange={(value) => {
+          setPickupCode(value)
+          setCodeError(false)
+        }}
+        onSendCode={() => void sendPickupCode()}
+        onConfirmPickup={(personId, isGuardian, guardianId) =>
+          void confirmPickup(personId, isGuardian, guardianId)
+        }
+      />
 
       {scannerOpen && (
         <Suspense fallback={null}>
