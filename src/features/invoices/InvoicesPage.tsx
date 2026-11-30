@@ -1,26 +1,23 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, MessageCircle, OctagonX } from 'lucide-react'
-import { Avatar } from '../../components/ui/Avatar'
-import { Button } from '../../components/ui/Button'
-import { Card } from '../../components/ui/Card'
+import { CheckCheck } from 'lucide-react'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { ErrorState, LoadingState } from '../../components/ui/states'
 import { Fab } from '../../components/ui/Fab'
-import { ListRow } from '../../components/ui/ListRow'
-import { Sheet } from '../../components/ui/Sheet'
-import { Field, FormError, TextInput } from '../../components/ui/form'
+import { ErrorState, LoadingState } from '../../components/ui/states'
 import { useToast } from '../../components/ui/toast'
 import { useT } from '../../i18n'
-import { useLocale } from '../../i18n/locale'
-import { fmtPeriod } from '../../i18n/format'
-import { currentPeriod, formatMoney, todayISO, waLinkWithText } from '../../lib/format'
+import { currentPeriod, formatMoney, todayISO } from '../../lib/format'
 import { useNurserySettings } from '../settings/hooks'
 import { useInvoices, useInvoiceMutations, useOverdue } from './hooks'
 import { runFeeReminders } from './reminders'
 import { makeStopFlag, type StopFlag } from '../../lib/bulk'
 import { useAuth } from '../../lib/AuthProvider'
 import { useCurrentNursery } from '../../hooks/useCurrentNursery'
+import { InvoiceGroups } from './detail/InvoiceGroups'
+import { IssueSheet } from './detail/IssueSheet'
+import { OverdueSection } from './detail/OverdueSection'
+import { PeriodNavigator } from './detail/PeriodNavigator'
+import { TotalsCard } from './detail/TotalsCard'
 
 /**
  * الفواتير (للمالك فقط — المشرفات لا يصلن هنا أصلاً بحكم RLS فتظهر لهن
@@ -28,7 +25,6 @@ import { useCurrentNursery } from '../../hooks/useCurrentNursery'
  */
 export function InvoicesPage() {
   const t = useT()
-  const locale = useLocale()
   const navigate = useNavigate()
   const showToast = useToast()
   const [period, setPeriod] = useState(currentPeriod())
@@ -94,38 +90,6 @@ export function InvoicesPage() {
     ].filter((g) => g.items.length > 0)
   }, [invoices.data, t])
 
-  function invoiceRow(inv: NonNullable<typeof invoices.data>[number]) {
-    return (
-      <button
-        key={inv.id}
-        type="button"
-        className="text-start cursor-pointer bg-transparent border-0 p-0 w-full"
-        onClick={() => navigate(`/invoices/${inv.id}`)}
-      >
-        <ListRow
-          leading={<Avatar name={inv.childName} />}
-          title={inv.childName}
-          secondary={`${t('invoices.total')} ${formatMoney(inv.total)}`}
-          trailing={
-            inv.status === 'cancelled' ? (
-              <span className="type-badge text-muted">{t('invoices.statusCancelled')}</span>
-            ) : inv.balance < 0 ? (
-              <span className="type-badge text-ok-text bg-ok-soft rounded-full px-2 py-1">
-                {t('invoices.overpaidBadge', { amount: formatMoney(-inv.balance) })}
-              </span>
-            ) : inv.balance === 0 ? (
-              <span className="type-badge text-ok-text">{t('invoices.settled')}</span>
-            ) : (
-              <span className="type-badge text-bad-text bg-bad-soft rounded-full px-2 py-1">
-                {formatMoney(inv.balance)}
-              </span>
-            )
-          }
-        />
-      </button>
-    )
-  }
-
   function shiftPeriod(p: string, delta: number): string {
     const [y, m] = p.split('-').map((x) => parseInt(x, 10))
     const d = new Date(y, (m - 1) + delta, 1)
@@ -169,6 +133,31 @@ export function InvoicesPage() {
       .replaceAll('{total}', '')
   }
 
+  async function handleRemindAll() {
+    setReminding(true)
+    try {
+      remindStopRef.current = makeStopFlag()
+      const run = await runFeeReminders(nurseryId!, user?.id ?? null, remindStopRef.current.shouldStop)
+      showToast(
+        t('invoices.remindersRun', {
+          attempted: run.attempted,
+          skipped: run.skippedRecent,
+        }) +
+          (run.stopped
+            ? ' — ' +
+              t('common.bulkStopped', {
+                done: run.attempted + run.skippedRecent,
+                total: run.total,
+              })
+            : ''),
+      )
+    } catch {
+      showToast(t('common.errorGeneric'), 'error')
+    } finally {
+      setReminding(false)
+    }
+  }
+
   async function copyOverdue() {
     const lines = (overdue.data ?? []).map(
       (o) => `${o.childName} — ${formatMoney(o.balance)}`,
@@ -179,48 +168,12 @@ export function InvoicesPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
-        <Button
-          variant="soft"
-          size="sm"
-          aria-label={t('invoices.prevMonth')}
-          onClick={() => setPeriod(shiftPeriod(period, -1))}
-        >
-          <ChevronRight size={18} className={locale === 'ar' ? undefined : 'rotate-180'} />
-        </Button>
-        <span className="type-section whitespace-nowrap">{fmtPeriod(period)}</span>
-        <Button
-          variant="soft"
-          size="sm"
-          aria-label={t('invoices.nextMonth')}
-          onClick={() => setPeriod(shiftPeriod(period, 1))}
-        >
-          <ChevronLeft size={18} className={locale === 'ar' ? undefined : 'rotate-180'} />
-        </Button>
-      </div>
+      <PeriodNavigator
+        period={period}
+        onShift={(delta) => setPeriod(shiftPeriod(period, delta))}
+      />
 
-      <Card className="flex flex-col gap-3">
-        <div>
-          <div className="type-badge text-muted">{t('invoices.collected')}</div>
-          <div className="type-title">{formatMoney(totals.paid)}</div>
-        </div>
-        <div className="flex gap-2 text-center">
-          <div className="flex-1 bg-soft rounded-xl py-2">
-            <div className="type-badge text-muted">{t('invoices.total')}</div>
-            <div className="type-section">{formatMoney(totals.total)}</div>
-          </div>
-          <div className="flex-1 bg-soft rounded-xl py-2">
-            <div className="type-badge text-muted">{t('invoices.balance')}</div>
-            <div className="type-section text-bad-text">{formatMoney(totals.balance)}</div>
-          </div>
-          {totals.overpaid > 0 && (
-            <div className="flex-1 bg-soft rounded-xl py-2">
-              <div className="type-badge text-muted">{t('invoices.overpaid')}</div>
-              <div className="type-section text-ok-text">{formatMoney(totals.overpaid)}</div>
-            </div>
-          )}
-        </div>
-      </Card>
+      <TotalsCard totals={totals} />
 
       {invoices.isPending ? (
         <LoadingState />
@@ -232,122 +185,23 @@ export function InvoicesPage() {
       ) : (invoices.data ?? []).length === 0 ? (
         <EmptyState title={t('invoices.emptyTitle')} hint={t('invoices.emptyBody')} />
       ) : (
-        <div className="flex flex-col gap-4">
-          {groups.map((g) => (
-            <section key={g.key}>
-              {g.key === 'paid' ? (
-                <button
-                  type="button"
-                  className="flex w-full items-center justify-between mb-2 cursor-pointer bg-transparent border-0 p-0"
-                  onClick={() => setPaidOpen((v) => !v)}
-                  aria-expanded={paidOpen}
-                >
-                  <span className="type-section">{g.label}</span>
-                  <span className="flex items-center gap-1 type-badge text-muted">
-                    {g.items.length}
-                    <ChevronDown size={16} className={paidOpen ? 'rotate-180' : undefined} />
-                  </span>
-                </button>
-              ) : (
-                <div className="flex items-center justify-between mb-2">
-                  <h2 className="type-section">{g.label}</h2>
-                  <span className="type-badge text-muted">{g.items.length}</span>
-                </div>
-              )}
-              {(g.key !== 'paid' || paidOpen) && (
-                <div className="flex flex-col gap-2">{g.items.map(invoiceRow)}</div>
-              )}
-            </section>
-          ))}
-        </div>
+        <InvoiceGroups
+          groups={groups}
+          paidOpen={paidOpen}
+          onTogglePaid={() => setPaidOpen((v) => !v)}
+          onOpen={(inv) => navigate(`/invoices/${inv.id}`)}
+        />
       )}
 
       {(overdue.data ?? []).length > 0 && (
-        <section>
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="type-section">{t('invoices.overdueTitle')}</h2>
-            <span className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={reminding}
-                onClick={async () => {
-                  setReminding(true)
-                  try {
-                    remindStopRef.current = makeStopFlag()
-                    const run = await runFeeReminders(nurseryId!, user?.id ?? null, remindStopRef.current.shouldStop)
-                    showToast(
-                      t('invoices.remindersRun', {
-                        attempted: run.attempted,
-                        skipped: run.skippedRecent,
-                      }) +
-                        (run.stopped
-                          ? ' — ' +
-                            t('common.bulkStopped', {
-                              done: run.attempted + run.skippedRecent,
-                              total: run.total,
-                            })
-                          : ''),
-                    )
-                  } catch {
-                    showToast(t('common.errorGeneric'), 'error')
-                  } finally {
-                    setReminding(false)
-                  }
-                }}
-              >
-                <MessageCircle size={16} />
-                {t('invoices.remindAll')}
-              </Button>
-              {reminding && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => remindStopRef.current.stop()}
-                >
-                  <OctagonX size={16} />
-                  {t('common.stop')}
-                </Button>
-              )}
-              <Button variant="ghost" size="sm" onClick={copyOverdue}>
-                <Copy size={16} />
-                {t('invoices.copyOverdue')}
-              </Button>
-            </span>
-          </div>
-          <div className="flex flex-col gap-2">
-            {(overdue.data ?? []).map((item) => {
-              const wa = waLinkWithText(item.guardianPhone, reminderText(item))
-              return (
-                <ListRow
-                  key={item.childId}
-                  leading={<Avatar name={item.childName} />}
-                  title={item.childName}
-                  secondary={t('invoices.overdueDays', { date: item.oldestPeriod })}
-                  trailing={
-                    <span className="flex items-center gap-2">
-                      <span className="type-badge text-bad-text">
-                        {formatMoney(item.balance)}
-                      </span>
-                      {wa && (
-                        <a
-                          href={wa}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-good-soft text-good-text flex items-center justify-center"
-                          aria-label={t('invoices.sendReminder')}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <MessageCircle size={18} />
-                        </a>
-                      )}
-                    </span>
-                  }
-                />
-              )
-            })}
-          </div>
-        </section>
+        <OverdueSection
+          items={overdue.data ?? []}
+          reminding={reminding}
+          onRemindAll={handleRemindAll}
+          onStopReminding={() => remindStopRef.current.stop()}
+          onCopyOverdue={copyOverdue}
+          reminderText={reminderText}
+        />
       )}
 
       <Fab
@@ -359,41 +213,18 @@ export function InvoicesPage() {
           setIssueOpen(true)
         }}
       />
-      <Sheet
+      <IssueSheet
         open={issueOpen}
         onClose={() => setIssueOpen(false)}
-        title={t('invoices.issueTitle', { period })}
-        footer={
-          <div className="flex gap-2">
-            <Button onClick={handleIssue} disabled={mutations.issue.isPending} full>
-              {mutations.issue.isPending ? t('invoices.issuing') : t('invoices.issueNow')}
-            </Button>
-            {mutations.issue.isPending && (
-              <Button variant="soft" onClick={() => issueStopRef.current.stop()}>
-                <OctagonX size={16} />
-                {t('common.stop')}
-              </Button>
-            )}
-          </div>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <p className="type-secondary text-muted">{t('invoices.issueHint')}</p>
-          <Field label={t('invoices.dueDate')}>
-            <TextInput
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-            />
-          </Field>
-          {issueResult && (
-            <p className="type-body text-good-text bg-good-soft rounded-xl px-3 py-2">
-              {issueResult}
-            </p>
-          )}
-          {issueError && <FormError message={issueError} />}
-        </div>
-      </Sheet>
+        period={period}
+        dueDate={dueDate}
+        onDueDateChange={setDueDate}
+        issuePending={mutations.issue.isPending}
+        onIssue={handleIssue}
+        onStopIssue={() => issueStopRef.current.stop()}
+        issueResult={issueResult}
+        issueError={issueError}
+      />
     </div>
   )
 }
