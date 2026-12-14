@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { AlertTriangle, GraduationCap, Lock, LogIn, RotateCcw } from 'lucide-react'
+import { AlertTriangle, GraduationCap, Lock, LogIn, RotateCcw, TimerOff } from 'lucide-react'
 import { Card } from './Card'
 import { Button } from './Button'
 import { MascotLoader } from '../mascot/MascotLoader'
@@ -134,6 +134,29 @@ export function LoadingState({ label = t('common.loading') }: { label?: string }
       <PageLoadingOverlay label={label} />
       <SkeletonCards cards={3} />
     </div>
+  )
+}
+
+/**
+ * بوابة الهوية تجاوزت المهلة المضبوطة في الإعداد: نص مفهوم + زر
+ * «إعادة المحاولة» — لا هيكل تحميل أبدي. تُعرض بدل LoadingState وحدها،
+ * بلا Overlay ولا skeletons (فلا شيء يوحي بأن التحميل مازال جارياً).
+ */
+export function GateTimeoutState({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Card className="text-center py-6" data-gate-timeout="true">
+      <div className="mx-auto mb-3 w-14 h-14 rounded-full bg-warn-soft text-warn-text flex items-center justify-center">
+        <TimerOff size={28} />
+      </div>
+      <div className="type-section mb-1">{t('common.gateTimeoutTitle')}</div>
+      <p className="text-muted type-secondary mb-4">
+        {t('common.gateTimeoutBody')}
+      </p>
+      <Button variant="soft" onClick={onRetry}>
+        <RotateCcw size={18} />
+        {t('common.retry')}
+      </Button>
+    </Card>
   )
 }
 
