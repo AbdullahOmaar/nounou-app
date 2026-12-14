@@ -12,14 +12,17 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTheme } from '../../hooks/useTheme'
 import { prefetchRoute } from '../../lib/routePrefetch'
 import { useCurrentNursery } from '../../hooks/useCurrentNursery'
+import { useStalledLoading } from '../../hooks/useStalledLoading'
+import { useAuth } from '../../lib/AuthProvider'
 import { useAlertSummary } from '../../features/notifications/hooks'
 import { Onboarding } from '../../features/auth/Onboarding'
 import { OfflineStrip } from './OfflineStrip'
 import { InstallButton } from '../InstallButton'
-import { LoadingState } from '../ui/states'
+import { LoadingState, GateTimeoutState } from '../ui/states'
 import { VersionLine } from '../ui/VersionLine'
 import { Mascot } from '../mascot/Mascot'
 import { useT, type I18nKey } from '../../i18n'
@@ -137,6 +140,20 @@ export function AppShell() {
   }, [])
   const isDark = mode === 'dark' || (mode === 'auto' && sysDark)
   const nurseryRes = useCurrentNursery()
+  const { retrySession } = useAuth()
+  const queryClient = useQueryClient()
+  // بوابة الهوية: إن طال التحميل أكثر من المهلة المضبوطة في الإعداد
+  // (VITE_GATE_TIMEOUT_MS) يظهر نص + «حاول تاني» بدل skeletons أبدية.
+  const [gateAttempt, setGateAttempt] = useState(0)
+  const gateStalled = useStalledLoading(
+    nurseryRes.status === 'loading',
+    gateAttempt,
+  )
+  const retryGate = () => {
+    setGateAttempt((n) => n + 1)
+    void retrySession()
+    void queryClient.invalidateQueries({ queryKey: ['current-nursery'] })
+  }
   const alerts = useAlertSummary(
     nurseryRes.status === 'ready' ? nurseryRes.nurseryId : null,
     nurseryRes.status === 'ready' ? nurseryRes.isOwner : false,
@@ -229,7 +246,11 @@ export function AppShell() {
       >
         <div key={location.pathname} className="route-in">
           {nurseryRes.status === 'loading' ? (
-            <LoadingState />
+            gateStalled ? (
+              <GateTimeoutState onRetry={retryGate} />
+            ) : (
+              <LoadingState />
+            )
           ) : nurseryRes.status === 'no-nursery' ? (
             <Onboarding />
           ) : (
