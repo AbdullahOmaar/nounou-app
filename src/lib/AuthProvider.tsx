@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -15,6 +16,8 @@ interface AuthContextValue {
   loading: boolean
   /** false تعني الوضع التجريبي بلا اتصال بـ Supabase */
   configured: boolean
+  /** إعادة فحص الجلسة بعد تعليق البوابة (زر «حاول تاني») */
+  retrySession: () => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -23,12 +26,32 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
   configured: false,
+  retrySession: async () => undefined,
   signOut: async () => undefined,
 })
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
+
+  /**
+   * إعادة فحص الجلسة يدوياً (بوابة عالقة): تعيد التحميل من جديد ثم
+   * تحسم بالجلسة المقروءة — مصير فشل القراءة هو نفسه مصير القراءة الأولى:
+   * تبقى الحالة السابقة، فإن تكرر التعليق عاد تنبيه المهلة بعد مهلته.
+   */
+  const retrySession = useCallback(async () => {
+    if (!supabase) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    try {
+      const { data } = await supabase.auth.getSession()
+      setSession(data.session)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
     if (!supabase) {
@@ -63,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       loading,
       configured: isSupabaseConfigured,
+      retrySession,
       signOut: async () => {
         // مسح بقايا الجهاز حتى لا يرثها الحساب التالي (SEC-L5): اختيار
         // مساحة العمل دائماً، ومفتاح طابور الحضور فقط إن كان فارغاً —
@@ -83,7 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await supabase?.auth.signOut()
       },
     }),
-    [session, loading],
+    [session, loading, retrySession],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

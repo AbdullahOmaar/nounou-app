@@ -47,6 +47,12 @@ export function PullToRefresh({
   const stateRef = useRef<PtrState>(initialPtrState)
   const refreshRef = useRef(onRefresh)
   const [refreshing, setRefreshing] = useState(false)
+  // محتوى المؤشر يُركَّب عند بدء السحب فقط ويُزال بعد تلاشيه — نص
+  // «جارٍ التحميل…» لا يبقى في الـDOM بعد انتهاء الصفحة (إصلاح 2026-12-14:
+  // pill مخفي بـopacity-0 كان يخدع أي فحص نصّي على body.textContent)
+  const [indicatorActive, setIndicatorActive] = useState(false)
+  const indicatorActiveRef = useRef(false)
+  const hideTimerRef = useRef<number | null>(null)
   const mascotVisible = useMascotVisible()
   const reducedMotion = usePrefersReducedMotion()
   const reducedRef = useRef(reducedMotion)
@@ -75,6 +81,36 @@ export function PullToRefresh({
     el.style.opacity = String(Math.min(pull / 32, 1))
   }
 
+  /**
+   * يُظهر/يُخفي محتوى المؤشر. لا يُعاد التصيير إلا عند تغيّر الحالة (مرة
+   * عند بدء السحب ومرة عند انتهائه) — لا حالة React مع كل حدث لمس.
+   * الإزالة تأتي بعد تلاشي العتامة (180ms) حتى لا يفرغ الصندوق وهو يختفي.
+   */
+  function setIndicator(active: boolean) {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current)
+      hideTimerRef.current = null
+    }
+    if (active) {
+      if (indicatorActiveRef.current) return
+      indicatorActiveRef.current = true
+      setIndicatorActive(true)
+      return
+    }
+    if (!indicatorActiveRef.current) return
+    indicatorActiveRef.current = false
+    hideTimerRef.current = window.setTimeout(() => {
+      hideTimerRef.current = null
+      setIndicatorActive(false)
+    }, 200)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current)
+    }
+  }, [])
+
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap) return
@@ -89,6 +125,7 @@ export function PullToRefresh({
       if (e.touches.length !== 1) {
         // لمسة ثانية أثناء التتبع = إلغاء (لا إطلاق أبداً من إيماءة مشوشة)
         stateRef.current = ptrCancel(stateRef.current)
+        setIndicator(false)
         applyIndicator(0, true)
         return
       }
@@ -103,6 +140,7 @@ export function PullToRefresh({
       if (s.phase !== 'tracking') return
       if (isBlocked()) {
         stateRef.current = ptrCancel(s)
+        setIndicator(false)
         applyIndicator(0, true)
         return
       }
@@ -113,8 +151,10 @@ export function PullToRefresh({
         // منع تمرير الصفحة/تحديث المتصفح الأصلي أثناء سحب منخرط فقط —
         // اللمسات العادية والتمرير الأفقي لا تُمسّ أبداً
         e.preventDefault()
+        setIndicator(true)
         applyIndicator(next.pull, false)
       } else if (next.direction !== 'none') {
+        setIndicator(false)
         applyIndicator(0, false)
       }
     }
@@ -122,6 +162,7 @@ export function PullToRefresh({
       const { state, trigger } = ptrEnd(stateRef.current)
       stateRef.current = state
       if (!trigger) {
+        setIndicator(false)
         applyIndicator(0, true)
         return
       }
@@ -143,10 +184,12 @@ export function PullToRefresh({
           stateRef.current = ptrRefreshed(stateRef.current)
           setRefreshing(false)
           applyIndicator(0, true)
+          setIndicator(false)
         })
     }
     const onTouchCancel = () => {
       stateRef.current = ptrCancel(stateRef.current)
+      setIndicator(false)
       applyIndicator(0, true)
     }
 
@@ -171,17 +214,20 @@ export function PullToRefresh({
         className="fixed inset-x-0 top-0 z-30 flex justify-center pointer-events-none opacity-0"
       >
         <div className="flex items-center gap-2 bg-elevated border border-border shadow-raised rounded-full ps-2 pe-3 py-1.5">
-          {mascotVisible ? (
-            <>
-              <Mascot state="thinking" size={26} still />
-              <span className="text-[12.5px] font-semibold text-muted">{t('common.loading')}</span>
-            </>
-          ) : (
-            <RefreshCw
-              size={18}
-              className={`text-muted ${refreshing ? 'animate-spin' : ''}`}
-            />
-          )}
+          {(refreshing || indicatorActive) &&
+            (mascotVisible ? (
+              <>
+                <Mascot state="thinking" size={26} still />
+                <span className="text-[12.5px] font-semibold text-muted">
+                  {t('common.loading')}
+                </span>
+              </>
+            ) : (
+              <RefreshCw
+                size={18}
+                className={`text-muted ${refreshing ? 'animate-spin' : ''}`}
+              />
+            ))}
         </div>
       </div>
       <span className="sr-only" role="status">

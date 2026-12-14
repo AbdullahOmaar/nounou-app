@@ -60,6 +60,9 @@ export const common = {
   crashBody: 'Try refreshing the page, and if the problem keeps happening, contact support',
   crashReload: 'Refresh the page',
   errorTitle: 'Could not load',
+  gateTimeoutTitle: 'Loading is taking longer than expected',
+  gateTimeoutBody:
+    'The server has not answered yet. Check your connection and tap "Try again".',
   signInFirst: 'Please sign in first',
   signInFirstBody: 'Sign in to see your nursery data',
   signIn: 'Sign in',
