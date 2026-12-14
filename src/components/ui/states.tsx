@@ -54,7 +54,8 @@ export function PageLoadingOverlay({ label }: { label?: string }) {
       // يمنع التفاعل مع المحتوى المحمَّل (طبقة ثابتة فوقه z-40)
       className="fixed inset-x-0 top-[49px] bottom-[calc(64px+env(safe-area-inset-bottom,0px))] z-40 flex flex-col items-center justify-center gap-3 bg-bg/30"
     >
-      <MascotLoader size={96} />
+      {/* بلا سطر داخلي: سطر الأوفرلاي تحت هو الوحيد (منع تكرار النص) */}
+      <MascotLoader size={96} caption={false} />
       <span className="text-muted type-secondary">
         {visible ? t('common.loading') : (label ?? t('common.loading'))}
       </span>
