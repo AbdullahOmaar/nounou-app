@@ -60,6 +60,9 @@ export const common = {
   crashBody: 'جرّب تحديث الصفحة، ولو المشكلة اتكررت تواصل مع الدعم',
   crashReload: 'تحديث الصفحة',
   errorTitle: 'تعذّر التحميل',
+  gateTimeoutTitle: 'التحميل واخد وقت أطول من المتوقع',
+  gateTimeoutBody:
+    'لسه مفيش رد من السيرفر. اتأكد من اتصال النت واضغط «حاول تاني».',
   signInFirst: 'سجّل دخولك أولاً',
   signInFirstBody: 'سجّل دخولك عشان تشوف بيانات حضانتك',
   signIn: 'تسجيل الدخول',
