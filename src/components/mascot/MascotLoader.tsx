@@ -3,8 +3,13 @@ import { VersionLine } from '../ui/VersionLine'
 import { useT } from '../../i18n'
 import { usePrefersReducedMotion } from './useMascotVisible'
 
-/** محمّل داخل منطقة المحتوى: علامة نونو نابضة بهدوء (تُجمّد مع تقليل الحركة) */
-export function MascotLoader({ size = 64 }: { size?: number }) {
+/**
+ * محمّل داخل منطقة المحتوى: علامة نونو نابضة بهدوء (تُجمّد مع تقليل الحركة).
+ * `caption` لإظهار سطر «جارٍ التحميل…» جوه المحمّل. يُمرّر false حين
+ * يكون للمستدعي سطره الخاص (Overlay الصفحة) حتى لا يتكرر النص مرتين
+ * تحت بعضه (إصلاح 2026-12-14).
+ */
+export function MascotLoader({ size = 64, caption = true }: { size?: number; caption?: boolean }) {
   const t = useT()
   const reduced = usePrefersReducedMotion()
   return (
@@ -12,7 +17,7 @@ export function MascotLoader({ size = 64 }: { size?: number }) {
       <div className={reduced ? undefined : 'animate-pulse'}>
         <Mascot state="loading" size={size} />
       </div>
-      <p className="type-secondary">{t('common.loading')}</p>
+      {caption && <p className="type-secondary">{t('common.loading')}</p>}
     </div>
   )
 }
