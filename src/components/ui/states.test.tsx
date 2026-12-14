@@ -21,7 +21,8 @@ describe('لودر Overlay الموحّد', () => {
     expect(overlay!.className).not.toContain('inset-0')
     expect(overlay!.className).toContain('bg-bg/30')
     expect(overlay!.className).not.toContain('backdrop-blur')
-    expect(screen.getAllByText(t('common.loading')).length).toBeGreaterThan(0)
+    // سطر تحميل واحد فقط — لا تكرار من الماسكوت-لودر + سطر الأوفرلاي
+    expect(screen.getAllByText(t('common.loading')).length).toBe(1)
   })
 
   it('ListLoadingState: Overlay + هيكل صفوف نابض', () => {
